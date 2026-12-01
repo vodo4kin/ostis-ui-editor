@@ -1,9 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { hasMessage, useT, type MessageKey } from '../i18n'
+import { resolveMessage, useT, type MessageKey } from '../i18n'
 import { DialogClient } from '../sc/dialogClient'
-import type { DialogMessage } from '../sc/dialogTypes'
+import type {
+  DialogContextOptions,
+  DialogMessage,
+} from '../sc/dialogTypes'
 import { getScClient } from '../sc'
 import { PanelHeadLabel } from './PanelHeadLabel'
+
+type ChatPanelProps = {
+  interfaceId: string
+  selectedIds: string[]
+}
 
 const SUGGESTION_KEYS = [
   'chat.suggest.types',
@@ -16,15 +24,9 @@ function localId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
 }
 
-function errorText(
-  error: unknown,
-  t: (key: MessageKey) => string,
-): string {
+function errorText(error: unknown): string {
   if (error instanceof Error && error.message) {
-    if (hasMessage(error.message)) {
-      return t(error.message)
-    }
-    return error.message
+    return resolveMessage(error.message) || error.message
   }
   return String(error)
 }
@@ -36,7 +38,53 @@ function formatElapsed(ms: number, decimalSep: string, unit: string): string {
   return `${seconds}${decimalSep}${tenths} ${unit}`
 }
 
-export function ChatPanel() {
+function uniqueSelectedIds(ids: string[]): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const id of ids) {
+    const trimmed = id.trim()
+    if (!trimmed || seen.has(trimmed)) {
+      continue
+    }
+    seen.add(trimmed)
+    result.push(trimmed)
+  }
+  return result
+}
+
+function buildAskContext(
+  interfaceId: string,
+  selectedIds: string[],
+): DialogContextOptions | undefined {
+  if (!interfaceId) {
+    return undefined
+  }
+  const componentIds = uniqueSelectedIds(selectedIds)
+  if (componentIds.length > 0) {
+    return {
+      mode: 'selection',
+      interfaceId,
+      componentIds,
+    }
+  }
+  return { mode: 'whole', interfaceId }
+}
+
+function contextLabel(
+  context: DialogContextOptions | undefined,
+  t: (key: MessageKey, params?: Record<string, string | number>) => string,
+): string | null {
+  if (!context || context.mode === 'none') {
+    return null
+  }
+  if (context.mode === 'selection') {
+    const count = context.componentIds?.length ?? 0
+    return t('chat.contextSelection', { count })
+  }
+  return t('chat.contextWhole')
+}
+
+export function ChatPanel({ interfaceId, selectedIds }: ChatPanelProps) {
   const t = useT()
   const [collapsed, setCollapsed] = useState(false)
   const [messages, setMessages] = useState<DialogMessage[]>([])
@@ -49,13 +97,23 @@ export function ChatPanel() {
   const threadRef = useRef<HTMLDivElement>(null)
   const pendingIdRef = useRef<string | null>(null)
   pendingIdRef.current = pendingId
+  const interfaceIdRef = useRef(interfaceId)
+  const selectedIdsRef = useRef(selectedIds)
+  interfaceIdRef.current = interfaceId
+  selectedIdsRef.current = selectedIds
+
+  const liveContext = useMemo(
+    () => buildAskContext(interfaceId, selectedIds),
+    [interfaceId, selectedIds],
+  )
+  const liveContextText = contextLabel(liveContext, t)
 
   const client = useMemo(() => {
     const timeoutS = Number(
-      import.meta.env.VITE_DIALOG_CLIENT_TIMEOUT_S ?? 30,
+      import.meta.env.VITE_DIALOG_CLIENT_TIMEOUT_S ?? 350,
     )
     return new DialogClient(getScClient(), {
-      timeoutMs: (Number.isFinite(timeoutS) ? timeoutS : 30) * 1000,
+      timeoutMs: (Number.isFinite(timeoutS) ? timeoutS : 350) * 1000,
     })
   }, [])
 
@@ -78,7 +136,7 @@ export function ChatPanel() {
         if (!alive) {
           return
         }
-        setInitError(errorText(err, t) || t('chat.connectError'))
+        setInitError(errorText(err) || t('chat.connectError'))
       }
     })()
     return () => {
@@ -104,38 +162,68 @@ export function ChatPanel() {
     return () => window.clearInterval(timer)
   }, [startedAt])
 
-  async function ask(question: string) {
+  async function ask(
+    question: string,
+    options?: {
+      context?: DialogContextOptions
+      replaceAssistantId?: string
+    },
+  ) {
     const trimmed = question.trim()
     if (!trimmed || !dialogId || pendingIdRef.current) {
       return
     }
 
+    const context =
+      options?.context ??
+      buildAskContext(interfaceIdRef.current, selectedIdsRef.current)
     const createdAt = new Date().toISOString()
-    const localPendingId = localId('msg')
-    const userMessage: DialogMessage = {
-      id: localId('user'),
-      role: 'user',
-      text: trimmed,
-      state: 'done',
-      createdAt,
-    }
-    const pendingMessage: DialogMessage = {
-      id: localPendingId,
-      role: 'assistant',
-      text: '',
-      state: 'pending',
-      createdAt,
+    const localPendingId = options?.replaceAssistantId ?? localId('msg')
+
+    if (options?.replaceAssistantId) {
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.id === localPendingId
+            ? {
+                ...msg,
+                text: '',
+                state: 'pending',
+                error: undefined,
+                sources: undefined,
+                createdAt,
+              }
+            : msg,
+        ),
+      )
+    } else {
+      const userMessage: DialogMessage = {
+        id: localId('user'),
+        role: 'user',
+        text: trimmed,
+        state: 'done',
+        createdAt,
+        context,
+      }
+      const pendingMessage: DialogMessage = {
+        id: localPendingId,
+        role: 'assistant',
+        text: '',
+        state: 'pending',
+        createdAt,
+      }
+      setMessages((prev) => [...prev, userMessage, pendingMessage])
     }
 
-    setMessages((prev) => [...prev, userMessage, pendingMessage])
     setPendingId(localPendingId)
     const started = performance.now()
     setStartedAt(started)
     setNow(started)
-    setText('')
+    if (!options?.replaceAssistantId) {
+      setText('')
+    }
 
     try {
-      const answer = await client.ask(dialogId, trimmed)
+      const answer = await client.ask(dialogId, trimmed, context)
 
       setMessages((prev) =>
         prev.map((msg) => {
@@ -147,6 +235,8 @@ export function ChatPanel() {
               ...msg,
               state: 'cancelled',
               text: answer.text || t('chat.cancelled'),
+              error: undefined,
+              sources: undefined,
             }
           }
           return {
@@ -163,7 +253,9 @@ export function ChatPanel() {
             ? {
                 ...msg,
                 state: 'error',
-                error: errorText(err, t),
+                text: '',
+                error: errorText(err),
+                sources: undefined,
               }
             : msg,
         ),
@@ -203,15 +295,23 @@ export function ChatPanel() {
       return
     }
     let question = ''
+    let context: DialogContextOptions | undefined
     for (let i = index - 1; i >= 0; i -= 1) {
       if (messages[i].role === 'user') {
         question = messages[i].text
+        context = messages[i].context
         break
       }
     }
-    if (question) {
-      void ask(question)
+    if (!question) {
+      return
     }
+    void ask(question, {
+      context:
+        context ??
+        buildAskContext(interfaceIdRef.current, selectedIdsRef.current),
+      replaceAssistantId: messageId,
+    })
   }
 
   const busy = pendingId !== null
@@ -279,64 +379,94 @@ export function ChatPanel() {
                 </ul>
               </div>
             ) : (
-              messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={
-                    msg.role === 'user'
-                      ? 'chat-msg chat-msg--user'
-                      : 'chat-msg chat-msg--assistant'
-                  }
-                >
+              messages.map((msg) => {
+                const sentContext =
+                  msg.role === 'user' ? contextLabel(msg.context, t) : null
+                return (
                   <div
+                    key={msg.id}
                     className={
-                      msg.state === 'error'
-                        ? 'chat-bubble chat-bubble--error'
-                        : msg.state === 'cancelled'
-                          ? 'chat-bubble chat-bubble--muted'
-                          : 'chat-bubble'
+                      msg.role === 'user'
+                        ? 'chat-msg chat-msg--user'
+                        : 'chat-msg chat-msg--assistant'
                     }
                   >
-                    {msg.state === 'pending' && !msg.text
-                      ? t('chat.pending')
-                      : msg.text}
-                    {msg.state === 'error' && msg.error ? (
-                      <div className="chat-msg__error">{msg.error}</div>
+                    <div
+                      className={
+                        msg.state === 'error'
+                          ? 'chat-bubble chat-bubble--error'
+                          : msg.state === 'cancelled'
+                            ? 'chat-bubble chat-bubble--muted'
+                            : 'chat-bubble'
+                      }
+                    >
+                      {msg.state === 'pending' && !msg.text
+                        ? t('chat.pending')
+                        : msg.text}
+                      {msg.state === 'error' && msg.error ? (
+                        <div className="chat-msg__error">{msg.error}</div>
+                      ) : null}
+                    </div>
+                    {sentContext ? (
+                      <div className="chat-context" title={sentContext}>
+                        <span className="chat-context__mode">{sentContext}</span>
+                        {msg.context?.mode === 'selection'
+                          ? (msg.context.componentIds ?? []).map((id) => (
+                              <span key={id} className="chat-context__id prop-id">
+                                {id}
+                              </span>
+                            ))
+                          : null}
+                      </div>
                     ) : null}
+                    {msg.role === 'assistant' &&
+                    msg.state === 'done' &&
+                    msg.sources &&
+                    msg.sources.length > 0 ? (
+                      <ul className="chat-sources">
+                        {msg.sources.map((source) => (
+                          <li key={source.idtf} className="chat-sources__item">
+                            <span className="prop-id">{source.idtf}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    <div className="chat-msg__who">
+                      {msg.role === 'user' ? t('chat.you') : t('chat.assistant')}
+                      {msg.state === 'cancelled' ? (
+                        <span>{t('chat.cancelled')}</span>
+                      ) : null}
+                      {msg.state === 'error' ? (
+                        <button
+                          type="button"
+                          className="chat-msg__retry"
+                          onClick={() => onRetry(msg.id)}
+                          disabled={busy}
+                        >
+                          {t('chat.retry')}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
-                  {msg.role === 'assistant' &&
-                  msg.state === 'done' &&
-                  msg.sources &&
-                  msg.sources.length > 0 ? (
-                    <ul className="chat-sources">
-                      {msg.sources.map((source) => (
-                        <li key={source.idtf} className="chat-sources__item">
-                          <span className="prop-id">{source.idtf}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  <div className="chat-msg__who">
-                    {msg.role === 'user' ? t('chat.you') : t('chat.assistant')}
-                    {msg.state === 'cancelled' ? (
-                      <span>{t('chat.cancelled')}</span>
-                    ) : null}
-                    {msg.state === 'error' ? (
-                      <button
-                        type="button"
-                        className="chat-msg__retry"
-                        onClick={() => onRetry(msg.id)}
-                        disabled={busy}
-                      >
-                        {t('chat.retry')}
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-              ))
+                )
+              })
             )}
           </div>
           <div className="chat-compose">
+            {liveContextText ? (
+              <div className="chat-context chat-context--live" title={liveContextText}>
+                <span className="chat-context__mode">{liveContextText}</span>
+                {liveContext?.mode === 'selection'
+                  ? (liveContext.componentIds ?? []).map((id) => (
+                      <span key={id} className="chat-context__id prop-id">
+                        {id}
+                      </span>
+                    ))
+                  : null}
+              </div>
+            ) : (
+              <p className="chat-status">{t('chat.contextNone')}</p>
+            )}
             <label className="chat-field">
               <span>{t('chat.requestText')}</span>
               <textarea

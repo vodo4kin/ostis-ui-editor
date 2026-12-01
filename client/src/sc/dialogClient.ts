@@ -12,6 +12,7 @@ import {
 } from 'ts-sc-client'
 import type {
   DialogClientOptions,
+  DialogContextOptions,
   DialogMessage,
   DialogMessageState,
   DialogRole,
@@ -20,7 +21,7 @@ import type {
 
 const ACTION_CLASS = 'action_answer_ui_development_question'
 const POLL_MS = 400
-const DEFAULT_TIMEOUT_MS = 30_000
+const DEFAULT_TIMEOUT_MS = 350_000
 
 const MESSAGE_STATES = new Set<DialogMessageState>([
   'pending',
@@ -48,12 +49,34 @@ type Keynodes = {
   actionFinished: ScAddr
   rrel1: ScAddr
   rrel2: ScAddr
+  rrel3: ScAddr
+  contextClass: ScAddr
+  nrelContextMode: ScAddr
+  nrelContextInterface: ScAddr
+  nrelContextComponent: ScAddr
   nrelDialogMessage: ScAddr
   nrelValue: ScAddr
   nrelTime: ScAddr
   nrelState: ScAddr
   nrelSource: ScAddr
   nrelUiId: ScAddr
+}
+
+function uniqueIds(ids: string[] | undefined): string[] {
+  if (!ids || ids.length === 0) {
+    return []
+  }
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const id of ids) {
+    const trimmed = id.trim()
+    if (!trimmed || seen.has(trimmed)) {
+      continue
+    }
+    seen.add(trimmed)
+    result.push(trimmed)
+  }
+  return result
 }
 
 type ActiveRequest = {
@@ -130,7 +153,11 @@ export class DialogClient {
     return messages.map((item) => item.message)
   }
 
-  async ask(dialogId: string, question: string): Promise<DialogMessage> {
+  async ask(
+    dialogId: string,
+    question: string,
+    context?: DialogContextOptions,
+  ): Promise<DialogMessage> {
     if (this.active) {
       throw new Error('error.dialogBusy')
     }
@@ -142,7 +169,7 @@ export class DialogClient {
     }
     this.dialogId = dialogId
 
-    const action = await this.createAction(k, dialog, question)
+    const action = await this.createAction(k, dialog, question, context)
     const active: ActiveRequest = { action, cancelled: false }
     this.active = active
 
@@ -213,12 +240,16 @@ export class DialogClient {
     k: Keynodes,
     dialog: ScAddr,
     question: string,
+    context?: DialogContextOptions,
   ): Promise<ScAddr> {
     const action = await this.createNode()
     await this.instantiate(k.action, action)
     await this.instantiate(k.actionClass, action)
     await this.relateRole(action, await this.createLink(question), k.rrel1)
     await this.relateRole(action, dialog, k.rrel2)
+    if (context && context.mode !== 'none') {
+      await this.attachContext(k, action, context)
+    }
 
     const construction = new ScConstruction()
     construction.generateConnector(
@@ -228,6 +259,49 @@ export class DialogClient {
     )
     await this.client.generateElements(construction)
     return action
+  }
+
+  private async attachContext(
+    k: Keynodes,
+    action: ScAddr,
+    context: DialogContextOptions,
+  ): Promise<void> {
+    const componentIds = uniqueIds(context.componentIds)
+    if (context.mode === 'selection' && componentIds.length === 0) {
+      throw new Error('error.dialogContextComponentMissing|—')
+    }
+
+    const node = await this.createNode()
+    await this.instantiate(k.contextClass, node)
+    await this.relateNonRole(
+      node,
+      await this.createLink(context.mode),
+      k.nrelContextMode,
+    )
+
+    if (context.interfaceId) {
+      const interfaceNode = await this.findNodeById(context.interfaceId, k)
+      if (!interfaceNode) {
+        throw new Error(
+          `error.dialogContextInterfaceMissing|${context.interfaceId}`,
+        )
+      }
+      await this.relateNonRole(
+        node,
+        interfaceNode,
+        k.nrelContextInterface,
+      )
+    }
+
+    for (const id of componentIds) {
+      const component = await this.findNodeById(id, k)
+      if (!component) {
+        throw new Error(`error.dialogContextComponentMissing|${id}`)
+      }
+      await this.relateNonRole(node, component, k.nrelContextComponent)
+    }
+
+    await this.relateRole(action, node, k.rrel3)
   }
 
   private async createNode(): Promise<ScAddr> {
@@ -444,18 +518,15 @@ export class DialogClient {
     return data === undefined ? null : String(data)
   }
 
-  private async findDialogById(
+  private async findNodeById(
     id: string,
     k: Keynodes,
   ): Promise<ScAddr | null> {
-    if (!isStableDialogId(id)) {
-      return null
-    }
     const groups = await this.client.searchLinksByContents([id])
     for (const link of groups.flat()) {
       const template = new ScTemplate()
       template.quintuple(
-        [ScType.VarNode, '_dialog'],
+        [ScType.VarNode, '_node'],
         ScType.VarCommonArc,
         link,
         ScType.VarPermPosArc,
@@ -463,10 +534,20 @@ export class DialogClient {
       )
       const rows = await this.client.searchByTemplate(template)
       if (rows.length) {
-        return rows[0].get('_dialog')
+        return rows[0].get('_node')
       }
     }
     return null
+  }
+
+  private async findDialogById(
+    id: string,
+    k: Keynodes,
+  ): Promise<ScAddr | null> {
+    if (!isStableDialogId(id)) {
+      return null
+    }
+    return this.findNodeById(id, k)
   }
 
   private async keynodes(): Promise<Keynodes> {
@@ -474,7 +555,7 @@ export class DialogClient {
       return this.keynodesCache
     }
 
-    const ids = [
+    const required = [
       'concept_ui_dialog',
       'concept_ui_user_message',
       'concept_ui_assistant_message',
@@ -491,14 +572,28 @@ export class DialogClient {
       'rrel_1',
       'rrel_2',
     ] as const
+    const contextRequired = [
+      'rrel_3',
+      'concept_ui_dialog_context',
+      'nrel_ui_context_mode',
+      'nrel_ui_context_interface',
+      'nrel_ui_context_component',
+    ] as const
+    const ids = [...required, ...contextRequired] as const
 
     const searchOnly = new ScType()
     const resolved = await this.client.resolveKeynodes(
       ids.map((id) => ({ id, type: searchOnly })),
     )
-    const missing = ids.filter((id) => !resolved[id]?.isValid())
-    if (missing.length) {
+    const missingDialog = required.filter((id) => !resolved[id]?.isValid())
+    if (missingDialog.length) {
       throw new Error('error.dialogSchemaMissing')
+    }
+    const missingContext = contextRequired.filter(
+      (id) => !resolved[id]?.isValid(),
+    )
+    if (missingContext.length) {
+      throw new Error('error.dialogContextSchemaMissing')
     }
 
     this.keynodesCache = {
@@ -511,6 +606,11 @@ export class DialogClient {
       actionFinished: resolved.action_finished,
       rrel1: resolved.rrel_1,
       rrel2: resolved.rrel_2,
+      rrel3: resolved.rrel_3,
+      contextClass: resolved.concept_ui_dialog_context,
+      nrelContextMode: resolved.nrel_ui_context_mode,
+      nrelContextInterface: resolved.nrel_ui_context_interface,
+      nrelContextComponent: resolved.nrel_ui_context_component,
       nrelDialogMessage: resolved.nrel_ui_dialog_message,
       nrelValue: resolved.nrel_ui_value,
       nrelTime: resolved.nrel_ui_message_time,

@@ -1092,6 +1092,38 @@
   color: #555;
 }
 
+.chat-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  max-width: 100%;
+}
+
+.chat-context--live {
+  margin-top: 0;
+}
+
+.chat-context__mode {
+  font-size: 11px;
+  color: #666;
+  line-height: 1.2;
+}
+
+.chat-context__id {
+  padding: 1px 5px;
+  border: 1px solid #d0d0d0;
+  border-radius: 2px;
+  background: #fafafa;
+  font-size: 11px;
+  color: #555;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat-thread {
   flex: 1 1 auto;
   min-height: 0;

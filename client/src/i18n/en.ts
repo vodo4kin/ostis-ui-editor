@@ -129,6 +129,9 @@ export const en = {
   'chat.connectError': 'Connection error.',
   'chat.elapsedSep': '.',
   'chat.elapsedUnit': 's',
+  'chat.contextSelection': 'Context: selection ({count})',
+  'chat.contextWhole': 'Context: whole interface',
+  'chat.contextNone': 'Context: no active interface',
   'chat.suggest.types': 'What component types are in the knowledge base?',
   'chat.suggest.actionId': 'What does the action_id property define?',
   'chat.suggest.buttonVsItem':
@@ -195,6 +198,12 @@ export const en = {
   'error.translateAgentFailed': 'Translation agent finished with an error',
   'error.htmlMissing': 'HTML not found (nrel_html_representation)',
   'error.dialogSchemaMissing': 'Dialog assistant schema is not loaded in KB',
+  'error.dialogContextSchemaMissing':
+    'Dialog context schema is not loaded in KB — rebuild the knowledge base',
+  'error.dialogContextInterfaceMissing':
+    'Interface is not in KB — save first: {id}',
+  'error.dialogContextComponentMissing':
+    'Selected component is not in KB — save first: {id}',
   'error.dialogTimeout': 'Dialog response wait timed out',
   'error.dialogNoResult': 'Dialog agent finished without a result in KB',
   'error.dialogBusy': 'Previous dialog request is still running',

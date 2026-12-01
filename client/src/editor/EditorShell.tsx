@@ -270,7 +270,12 @@ export function EditorShell() {
               onSelect={(id) => session.select(id)}
               onRevert={session.revertModelChange}
             />
-            {session.dialogAssistantAvailable ? <ChatPanel /> : null}
+            {session.dialogAssistantAvailable ? (
+              <ChatPanel
+                interfaceId={session.activeInterfaceId}
+                selectedIds={session.selectedIds}
+              />
+            ) : null}
           </aside>
         </div>
       ) : (

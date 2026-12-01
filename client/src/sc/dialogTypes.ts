@@ -6,6 +6,14 @@ export type DialogMessageState =
   | 'error'
   | 'cancelled'
 
+export type DialogContextMode = 'none' | 'selection' | 'whole'
+
+export type DialogContextOptions = {
+  mode: DialogContextMode
+  interfaceId?: string
+  componentIds?: string[]
+}
+
 export type DialogSourceRef = {
   idtf: string
 }
@@ -18,6 +26,7 @@ export type DialogMessage = {
   createdAt: string
   sources?: DialogSourceRef[]
   error?: string
+  context?: DialogContextOptions
 }
 
 export type DialogClientOptions = {

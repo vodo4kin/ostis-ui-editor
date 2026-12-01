@@ -132,6 +132,9 @@ export const ru: Record<MessageKey, string> = {
   'chat.connectError': 'Ошибка подключения.',
   'chat.elapsedSep': ',',
   'chat.elapsedUnit': 'с',
+  'chat.contextSelection': 'Контекст: выделение ({count})',
+  'chat.contextWhole': 'Контекст: весь интерфейс',
+  'chat.contextNone': 'Контекст: нет активного интерфейса',
   'chat.suggest.types': 'Какие типы компонентов есть в базе знаний среды?',
   'chat.suggest.actionId': 'Что задаёт свойство action_id?',
   'chat.suggest.buttonVsItem':
@@ -197,6 +200,12 @@ export const ru: Record<MessageKey, string> = {
   'error.translateAgentFailed': 'Агент трансляции завершился с ошибкой',
   'error.htmlMissing': 'HTML не найден (nrel_html_representation)',
   'error.dialogSchemaMissing': 'Схема ассистента диалога не загружена в БЗ',
+  'error.dialogContextSchemaMissing':
+    'Схема контекста диалога не загружена в БЗ — пересоберите базу знаний',
+  'error.dialogContextInterfaceMissing':
+    'Интерфейс ещё не в БЗ — сначала сохраните: {id}',
+  'error.dialogContextComponentMissing':
+    'Выделенный компонент ещё не в БЗ — сначала сохраните: {id}',
   'error.dialogTimeout': 'Истекло время ожидания ответа диалога',
   'error.dialogNoResult': 'Агент диалога завершил действие без результата в БЗ',
   'error.dialogBusy': 'Предыдущий запрос диалога ещё выполняется',
