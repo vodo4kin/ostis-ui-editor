@@ -245,18 +245,20 @@ export function EditorShell() {
             }
           />
           {session.selection.length > 0 ? (
-            <PropertiesPanel
-              selection={session.selection}
-              components={session.model.components}
-              links={session.model.links}
-              onPatch={session.patchProps}
-              onDelete={session.deleteSelected}
-              onMoveLayer={session.moveSelectedLayer}
-              canMoveUp={session.canMoveUp}
-              canMoveDown={session.canMoveDown}
-              onLinkTo={session.linkTo}
-              onDropLink={session.dropLink}
-            />
+            <aside className="editor-col editor-col--props">
+              <PropertiesPanel
+                selection={session.selection}
+                components={session.model.components}
+                links={session.model.links}
+                onPatch={session.patchProps}
+                onDelete={session.deleteSelected}
+                onMoveLayer={session.moveSelectedLayer}
+                canMoveUp={session.canMoveUp}
+                canMoveDown={session.canMoveDown}
+                onLinkTo={session.linkTo}
+                onDropLink={session.dropLink}
+              />
+            </aside>
           ) : null}
           <aside
             className={

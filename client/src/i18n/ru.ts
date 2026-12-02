@@ -118,10 +118,9 @@ export const ru: Record<MessageKey, string> = {
   'diff.link': 'связь',
 
   'chat.title': 'Чат',
-  'chat.emptyHint':
-    'Вопросы о типах компонентов, свойствах, принципах и устройстве среды.',
+  'chat.emptyHint': 'Задайте вопрос о модели интерфейса или базе знаний.',
   'chat.you': 'Вы',
-  'chat.assistant': 'Ассистент',
+  'chat.assistant': 'Ответ',
   'chat.requestText': 'Сообщение',
   'chat.send': 'Отправить',
   'chat.cancel': 'Отмена',
@@ -135,11 +134,6 @@ export const ru: Record<MessageKey, string> = {
   'chat.contextSelection': 'Контекст: выделение ({count})',
   'chat.contextWhole': 'Контекст: весь интерфейс',
   'chat.contextNone': 'Контекст: нет активного интерфейса',
-  'chat.suggest.types': 'Какие типы компонентов есть в базе знаний среды?',
-  'chat.suggest.actionId': 'Что задаёт свойство action_id?',
-  'chat.suggest.buttonVsItem':
-    'Чем concept_ui_button отличается от concept_ui_menu_item?',
-  'chat.suggest.principle': 'Что означает принцип семантической совместимости?',
 
   'type.image': 'Изображение',
   'type.sound': 'Звук',
@@ -199,7 +193,7 @@ export const ru: Record<MessageKey, string> = {
   'error.translateActionCreate': 'Не удалось создать action трансляции',
   'error.translateAgentFailed': 'Агент трансляции завершился с ошибкой',
   'error.htmlMissing': 'HTML не найден (nrel_html_representation)',
-  'error.dialogSchemaMissing': 'Схема ассистента диалога не загружена в БЗ',
+  'error.dialogSchemaMissing': 'Схема диалога не загружена в БЗ',
   'error.dialogContextSchemaMissing':
     'Схема контекста диалога не загружена в БЗ — пересоберите базу знаний',
   'error.dialogContextInterfaceMissing':

@@ -115,10 +115,9 @@ export const en = {
   'diff.link': 'link',
 
   'chat.title': 'Chat',
-  'chat.emptyHint':
-    'Ask about UI component types, properties, principles, and the environment.',
+  'chat.emptyHint': 'Ask a question about the interface model or the knowledge base.',
   'chat.you': 'You',
-  'chat.assistant': 'Assistant',
+  'chat.assistant': 'Reply',
   'chat.requestText': 'Message',
   'chat.send': 'Send',
   'chat.cancel': 'Cancel',
@@ -132,12 +131,6 @@ export const en = {
   'chat.contextSelection': 'Context: selection ({count})',
   'chat.contextWhole': 'Context: whole interface',
   'chat.contextNone': 'Context: no active interface',
-  'chat.suggest.types': 'What component types are in the knowledge base?',
-  'chat.suggest.actionId': 'What does the action_id property define?',
-  'chat.suggest.buttonVsItem':
-    'How does concept_ui_button differ from concept_ui_menu_item?',
-  'chat.suggest.principle':
-    'What does the semantic compatibility principle mean?',
 
   'type.image': 'Image',
   'type.sound': 'Sound',
@@ -197,7 +190,7 @@ export const en = {
   'error.translateActionCreate': 'Failed to create translation action',
   'error.translateAgentFailed': 'Translation agent finished with an error',
   'error.htmlMissing': 'HTML not found (nrel_html_representation)',
-  'error.dialogSchemaMissing': 'Dialog assistant schema is not loaded in KB',
+  'error.dialogSchemaMissing': 'Dialog schema is not loaded in KB',
   'error.dialogContextSchemaMissing':
     'Dialog context schema is not loaded in KB — rebuild the knowledge base',
   'error.dialogContextInterfaceMissing':

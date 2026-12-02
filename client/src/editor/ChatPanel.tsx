@@ -13,13 +13,6 @@ type ChatPanelProps = {
   selectedIds: string[]
 }
 
-const SUGGESTION_KEYS = [
-  'chat.suggest.types',
-  'chat.suggest.actionId',
-  'chat.suggest.buttonVsItem',
-  'chat.suggest.principle',
-] as const
-
 function localId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
 }
@@ -361,23 +354,7 @@ export function ChatPanel({ interfaceId, selectedIds }: ChatPanelProps) {
 
           <div className="chat-thread" ref={threadRef}>
             {messages.length === 0 && !initError ? (
-              <div className="chat-empty">
-                <p className="chat-thread-empty">{t('chat.emptyHint')}</p>
-                <ul className="chat-suggest-list">
-                  {SUGGESTION_KEYS.map((key) => (
-                    <li key={key}>
-                      <button
-                        type="button"
-                        className="chat-suggest"
-                        disabled={busy || !dialogId}
-                        onClick={() => void ask(t(key))}
-                      >
-                        {t(key)}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <p className="chat-thread-empty">{t('chat.emptyHint')}</p>
             ) : (
               messages.map((msg) => {
                 const sentContext =

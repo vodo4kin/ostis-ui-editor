@@ -83,14 +83,14 @@ npm run build
 
 ## Модуль трансляции SC-HTML
 
-Предпросмотр и экспорт HTML выполняются агентом внешней библиотеки [ostis-ui](https://github.com/Glentas/ostis-ui) (ветка `feature/SCS_to_HTML`).
+Предпросмотр и экспорт HTML выполняются агентом внешней библиотеки [ostis-ui](https://github.com/Glentas/ostis-ui) (ветка `feature/SC_to_HTML`).
 
 Сборка модуля выполняется отдельно от ostis-example-app. Версия sc-machine — `0.10.5`, как у ostis-example-app. Для C++ необходим стандарт **20**.
 
 ```bash
 git clone https://github.com/Glentas/ostis-ui.git
 cd ostis-ui
-git switch feature/SCS_to_HTML
+git switch feature/SC_to_HTML
 
 python3 -m venv .venv
 source .venv/bin/activate
@@ -104,25 +104,29 @@ cmake --preset release-conan
 cmake --build --preset release
 ```
 
-Готовая библиотека:
+Готовые библиотеки:
 
 ```text
-ostis-ui/build/Release/lib/libostis-ui-html-translator.so
+ostis-ui/build/Release/lib/libhtml-translator.so
+ostis-ui/build/Release/lib/libostis-ui-interface-translator.so
 ```
 
-Её нужно скопировать в каталог расширений ostis-example-app:
+Их нужно скопировать в каталог расширений ostis-example-app (вместе с calculator/colorer при необходимости):
 
 ```bash
-cp build/Release/lib/libostis-ui-html-translator.so \
+cp build/Release/lib/libhtml-translator.so \
+  build/Release/lib/libostis-ui-interface-translator.so \
+  build/Release/lib/libostis-ui-calculator.so \
+  build/Release/lib/libostis-ui-colorer.so \
   /path/to/ostis-example-app/build/Release/extensions/
 ```
 
 Перезапустите sc-machine. В журнале старта должны быть строки вида:
 
 ```text
-Initialize module: .../libostis-ui-html-translator.so
-Initialize HTMLTranslatorModule
-Subscribe agent implementation `htmlTranslationModule::HTMLTranslatorAgent` ...
+Initialize module: .../libostis-ui-interface-translator.so
+Initialize IFTranslatorModule
+Subscribe agent implementation `...IFTranslatorAgent` ...
 ```
 
 После этого в редакторе:
@@ -158,5 +162,4 @@ Subscribe agent implementation `htmlTranslationModule::HTMLTranslatorAgent` ...
 
 ## В разработке
 
-- диалоговый режим и генерация интерфейса по запросу пользователя;
-- адаптация интерфейса под контекст использования.
+- диалоговый режим и генерация интерфейса по запросу пользователя.

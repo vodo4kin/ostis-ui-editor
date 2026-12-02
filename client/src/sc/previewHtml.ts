@@ -310,9 +310,7 @@ export async function translateInterfaceToHtml(
 }
 
 export function openHtmlPreview(html: string, target: Window): void {
-  const url = URL.createObjectURL(
-    new Blob([html], { type: 'text/html;charset=utf-8' }),
-  )
-  target.location.href = url
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  target.document.open()
+  target.document.write(html)
+  target.document.close()
 }

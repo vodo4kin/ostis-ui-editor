@@ -278,7 +278,7 @@ export function PropertiesPanel({
   }
 
   return (
-    <section className="editor-col editor-col--props">
+    <section className="editor-stack-panel editor-stack-panel--props">
       <div className="panel-head">
         {multi
           ? t('props.multiTitle', { count: selection.length })
