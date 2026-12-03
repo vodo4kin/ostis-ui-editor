@@ -1,40 +1,40 @@
-iface_demo
+demo
 <- concept_ui_interface;;
 
-iface_demo => nrel_ui_id: [demo];;
+demo => nrel_ui_id: [demo];;
 
-iface_demo_name
+demo_name
 <- concept_ui_name;
 => nrel_ui_value: [Demo];
--> iface_demo;;
+-> demo;;
 
-wnd_main
+wnd1
 <- concept_ui_window;;
 
-wnd_main => nrel_ui_id: [wnd1];;
+wnd1 => nrel_ui_id: [wnd1];;
 
-wnd_w
+wnd1_width
 <- concept_ui_width;
 => nrel_ui_value: [320];
--> wnd_main;;
+-> wnd1;;
 
-wnd_h
+wnd1_height
 <- concept_ui_height;
 => nrel_ui_value: [200];
--> wnd_main;;
+-> wnd1;;
 
-btn_ok
+btn1
 <- concept_ui_button;;
 
-btn_ok => nrel_ui_id: [btn1];;
+btn1 => nrel_ui_id: [btn1];;
 
-btn_text
+btn1_text_value
 <- concept_ui_text_value;
 => nrel_ui_value: [OK];
--> btn_ok;;
+-> btn1;;
 
-iface_demo => nrel_ui_has_component: wnd_main;;
-iface_demo => nrel_ui_has_component: btn_ok;;
+demo => nrel_ui_has_component: wnd1;;
+demo => nrel_ui_has_component: btn1;;
 
-iface_demo => nrel_ui_contains: wnd_main;;
-wnd_main => nrel_ui_contains: btn_ok;;
+demo => nrel_ui_contains: wnd1;;
+wnd1 => nrel_ui_contains: btn1;;

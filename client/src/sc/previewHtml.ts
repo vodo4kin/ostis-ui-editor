@@ -7,13 +7,12 @@ import {
   ScTemplate,
   ScType,
 } from 'ts-sc-client'
+import { appConfig } from '../config'
 import { connectSc } from './connection'
 import { toIdtf } from './idtf'
 
 const ACTION_CLASS = 'action_translate_sc_to_html'
 const NREL_HTML = 'nrel_html_representation'
-const PREVIEW_TIMEOUT_MS = 30_000
-const PROBE_TIMEOUT_MS = 4_000
 
 type PreviewKeynodes = {
   actionClass: ScAddr
@@ -198,7 +197,7 @@ export async function isHtmlTranslatorAvailable(
       action,
       finishedOk,
       finishedFail,
-      PROBE_TIMEOUT_MS,
+      appConfig.htmlTranslatorProbeTimeoutMs,
     )
     const initiate = new ScConstruction()
     initiate.generateConnector(
@@ -277,7 +276,7 @@ async function initiateTranslateAction(
     action,
     kn.finishedOk,
     kn.finishedFail,
-    PREVIEW_TIMEOUT_MS,
+    appConfig.htmlTranslateTimeoutMs,
   )
   const initiate = new ScConstruction()
   initiate.generateConnector(
@@ -309,7 +308,19 @@ export async function translateInterfaceToHtml(
   return html
 }
 
+export function openPreviewWindow(): Window | null {
+  const target = window.open('about:blank', '_blank')
+  if (target) {
+    target.opener = null
+  }
+  return target
+}
+
 export function openHtmlPreview(html: string, target: Window): void {
+  if (target.closed) {
+    throw new Error('error.previewClosed')
+  }
+  target.opener = null
   target.document.open()
   target.document.write(html)
   target.document.close()

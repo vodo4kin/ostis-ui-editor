@@ -9,6 +9,7 @@ import {
   validateInterfaceTitle,
 } from '../model/limits'
 import { DEFAULT_INTERFACE_TITLE } from '../model/constants'
+import type { UnsavedChoice } from '../model/useEditorSession'
 import type { ScInterfaceRef } from '../sc'
 import { DeleteConfirmMenu } from './DeleteConfirmMenu'
 import { ExportMenu } from './ExportMenu'
@@ -48,6 +49,8 @@ type ToolbarProps = {
   scConnected: boolean
   scBusy: boolean
   scMessage: string | null
+  unsavedPrompt: boolean
+  onUnsavedChoice: (choice: UnsavedChoice) => void
   onSelectInterface: (id: string) => void
   onCreate: (title: string) => void
   onRename: (title: string) => void
@@ -88,6 +91,8 @@ export function Toolbar({
   scConnected,
   scBusy,
   scMessage,
+  unsavedPrompt,
+  onUnsavedChoice,
   onSelectInterface,
   onCreate,
   onRename,
@@ -190,7 +195,7 @@ export function Toolbar({
 
   const statusRaw = scMessage ?? (!scConnected ? 'status.noConnection' : '')
   const statusText = resolveMessage(statusRaw)
-  const dialogOpen = dialog !== 'none'
+  const dialogOpen = dialog !== 'none' || unsavedPrompt
   const langButtonLabel = locale === 'en' ? 'RU' : 'EN'
 
   return (
@@ -217,7 +222,20 @@ export function Toolbar({
         </select>
       </label>
 
-      {nameDialog ? (
+      {unsavedPrompt ? (
+        <div className="editor-toolbar__create">
+          <span>{t('unsaved.prompt', { title: activeInterfaceTitle })}</span>
+          <button type="button" onClick={() => onUnsavedChoice('save')}>
+            {t('unsaved.save')}
+          </button>
+          <button type="button" onClick={() => onUnsavedChoice('discard')}>
+            {t('unsaved.discard')}
+          </button>
+          <button type="button" onClick={() => onUnsavedChoice('cancel')}>
+            {t('toolbar.cancel')}
+          </button>
+        </div>
+      ) : nameDialog ? (
         <div className="editor-toolbar__create">
           <span>{t('toolbar.name')}</span>
           <input

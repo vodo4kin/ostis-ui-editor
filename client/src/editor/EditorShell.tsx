@@ -7,9 +7,12 @@ import { DiffPanel } from './DiffPanel'
 import { LibraryPanel } from './LibraryPanel'
 import { PropertiesPanel } from './PropertiesPanel'
 import {
+  hasPageTextSelection,
+  isRepeatSensitive,
   isTypingTarget,
   matchShortcut,
   nudgeStep,
+  yieldsToTextSelection,
 } from './shortcuts'
 import { Toolbar } from './Toolbar'
 import { WorkArea } from './WorkArea'
@@ -39,12 +42,14 @@ export function EditorShell() {
     canMoveDown,
     hasActiveInterface,
     scBusy,
+    unsavedPrompt,
   } = session
-  const bodyLocked = scBusy || toolbarDialogOpen
+  const dialogOpen = toolbarDialogOpen || unsavedPrompt
+  const bodyLocked = scBusy || dialogOpen
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (isTypingTarget(e.target)) {
+      if (isTypingTarget(e.target) || isTypingTarget(document.activeElement)) {
         return
       }
       if (!hasActiveInterface || bodyLocked) {
@@ -55,8 +60,21 @@ export function EditorShell() {
       if (!action) {
         return
       }
+      if (yieldsToTextSelection(action) && hasPageTextSelection()) {
+        return
+      }
+      if (action === 'save') {
+        if (canSave) {
+          e.preventDefault()
+          void save()
+        }
+        return
+      }
 
       e.preventDefault()
+      if (e.repeat && isRepeatSensitive(action)) {
+        return
+      }
 
       switch (action) {
         case 'exportCurrent':
@@ -69,11 +87,6 @@ export function EditorShell() {
           break
         case 'undo':
           undo()
-          break
-        case 'save':
-          if (canSave) {
-            void save()
-          }
           break
         case 'selectAll':
           selectAll()
@@ -169,6 +182,8 @@ export function EditorShell() {
         scConnected={session.scConnected}
         scBusy={session.scBusy}
         scMessage={session.scMessage}
+        unsavedPrompt={unsavedPrompt}
+        onUnsavedChoice={session.resolveUnsaved}
         onSelectInterface={(id) => {
           void session.selectInterface(id)
         }}
@@ -207,7 +222,7 @@ export function EditorShell() {
           className={[
             'editor-body',
             session.selection.length > 0 ? 'editor-body--with-props' : '',
-            toolbarDialogOpen ? 'editor-body--locked' : '',
+            dialogOpen ? 'editor-body--locked' : '',
             scBusy ? 'editor-body--busy' : '',
           ]
             .filter(Boolean)
@@ -257,6 +272,7 @@ export function EditorShell() {
                 canMoveDown={session.canMoveDown}
                 onLinkTo={session.linkTo}
                 onDropLink={session.dropLink}
+                flushRef={session.propsFlushRef}
               />
             </aside>
           ) : null}

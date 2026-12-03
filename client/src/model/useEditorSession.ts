@@ -8,12 +8,15 @@ import {
 } from '../export'
 import {
   deleteModelFromSc,
+  guardScTask,
   isDialogAssistantAvailable,
   isHtmlTranslatorAvailable,
   listInterfacesFromSc,
   openHtmlPreview,
+  openPreviewWindow,
   readModelFromSc,
   resetScClient,
+  subscribeScLost,
   translateInterfaceToHtml,
   writeModelToSc,
   type ScInterfaceRef,
@@ -55,6 +58,9 @@ const HISTORY_LIMIT = 50
 
 const KB_CONNECTING = 'status.connecting'
 const KB_WORKING = 'status.working'
+const KB_LOST = 'error.connectionLost'
+
+export type UnsavedChoice = 'save' | 'discard' | 'cancel'
 
 function errText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -94,6 +100,7 @@ export function useEditorSession() {
   const [scBusy, setScBusy] = useState(false)
   const [scMessage, setScMessage] = useState<string | null>(KB_CONNECTING)
   const [booted, setBooted] = useState(false)
+  const [unsavedPrompt, setUnsavedPrompt] = useState(false)
 
   const modelRef = useRef(model)
   modelRef.current = model
@@ -107,6 +114,10 @@ export function useEditorSession() {
   futureRef.current = future
   const pasteCountRef = useRef(0)
   const busyRef = useRef(false)
+  const propsFlushRef = useRef<(() => void) | null>(null)
+  const pendingUnsavedRef = useRef<((saveFirst: boolean) => void) | null>(
+    null,
+  )
 
   const changes = useMemo(
     () => diffModels(baseline, model),
@@ -115,6 +126,11 @@ export function useEditorSession() {
   const dirty = changes.length > 0
   const dirtyRef = useRef(dirty)
   dirtyRef.current = dirty
+
+  const applyModel = useCallback((next: InterfaceModel) => {
+    modelRef.current = next
+    setModel(next)
+  }, [])
 
   const applyLoaded = useCallback((loaded: InterfaceModel) => {
     historyRef.current = []
@@ -126,8 +142,8 @@ export function useEditorSession() {
     setClipboard(null)
     pasteCountRef.current = 0
     setBaseline(cloneModel(loaded))
-    setModel(loaded)
-  }, [])
+    applyModel(loaded)
+  }, [applyModel])
 
   const pushUndoSnapshot = useCallback((snapshot: InterfaceModel) => {
     const stack = [...historyRef.current, snapshot]
@@ -176,7 +192,7 @@ export function useEditorSession() {
       setScBusy(true)
       setScMessage(options?.pendingMessage ?? KB_WORKING)
       try {
-        await task()
+        await guardScTask(task())
       } catch (err) {
         if (isKbConnectionError(err)) {
           setScConnected(false)
@@ -235,26 +251,74 @@ export function useEditorSession() {
     void boot()
   }, [boot, booted])
 
+  useEffect(
+    () =>
+      subscribeScLost(() => {
+        setScConnected(false)
+        setHtmlTranslatorAvailable(false)
+        setDialogAssistantAvailable(false)
+        setScMessage(KB_LOST)
+      }),
+    [],
+  )
+
   const pushCheckpoint = useCallback(() => {
     pushUndoSnapshot(structuredClone(modelRef.current))
   }, [pushUndoSnapshot])
 
   const commit = useCallback(
-    (prev: InterfaceModel, next: InterfaceModel) => {
+    (next: InterfaceModel) => {
+      const prev = modelRef.current
       if (next === prev) {
-        return prev
+        return
       }
       pushUndoSnapshot(structuredClone(prev))
-      return next
+      applyModel(next)
     },
-    [pushUndoSnapshot],
+    [applyModel, pushUndoSnapshot],
   )
+
+  const flushPropsDraft = useCallback(() => {
+    propsFlushRef.current?.()
+  }, [])
 
   const hasActiveInterface = interfaces.some(
     (item) => item.id === model.id,
   )
   const hasActiveRef = useRef(hasActiveInterface)
   hasActiveRef.current = hasActiveInterface
+
+  const unsavedGuarded = hasActiveInterface && dirty
+  useEffect(() => {
+    if (!unsavedGuarded) {
+      return
+    }
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault()
+      e.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [unsavedGuarded])
+
+  const confirmUnsaved = useCallback((run: (saveFirst: boolean) => void) => {
+    if (hasActiveRef.current && dirtyRef.current) {
+      pendingUnsavedRef.current = run
+      setUnsavedPrompt(true)
+      return
+    }
+    run(false)
+  }, [])
+
+  const resolveUnsaved = useCallback((choice: UnsavedChoice) => {
+    const run = pendingUnsavedRef.current
+    pendingUnsavedRef.current = null
+    setUnsavedPrompt(false)
+    if (!run || choice === 'cancel') {
+      return
+    }
+    run(choice === 'save')
+  }, [])
 
   const save = useCallback(async () => {
     if (!scConnected) {
@@ -284,7 +348,7 @@ export function useEditorSession() {
       return
     }
 
-    const previewWindow = window.open('about:blank', '_blank')
+    const previewWindow = openPreviewWindow()
     if (!previewWindow) {
       setScMessage('status.allowPopups')
       return
@@ -319,7 +383,7 @@ export function useEditorSession() {
   }, [htmlTranslatorAvailable, persistCurrent, runSc, scConnected])
 
   const createNew = useCallback(
-    async (title: string) => {
+    (title: string) => {
       const error = validateInterfaceTitle(title, interfaces)
       if (error) {
         setScMessage(error)
@@ -330,9 +394,9 @@ export function useEditorSession() {
         return
       }
       const normalized = normalizeInterfaceTitle(title)
-      try {
-        await runSc(async () => {
-          if (hasActiveRef.current && dirtyRef.current) {
+      confirmUnsaved((saveFirst) => {
+        runSc(async () => {
+          if (saveFirst) {
             await persistCurrent()
           }
           const empty = createEmptyModel(
@@ -342,14 +406,15 @@ export function useEditorSession() {
           await writeModelToSc(empty)
           applyLoaded(empty)
           await refreshList()
-          setScMessage('status.created')
+          setScMessage(saveFirst ? 'status.savedCreated' : 'status.created')
+        }).catch(() => {
+          /* message already set */
         })
-      } catch {
-        /* message already set */
-      }
+      })
     },
     [
       applyLoaded,
+      confirmUnsaved,
       interfaces,
       persistCurrent,
       refreshList,
@@ -359,7 +424,7 @@ export function useEditorSession() {
   )
 
   const renameCurrent = useCallback(
-    async (title: string) => {
+    (title: string) => {
       if (!hasActiveRef.current) {
         return
       }
@@ -378,23 +443,32 @@ export function useEditorSession() {
         setScMessage(null)
         return
       }
-      try {
-        await runSc(async () => {
-          const next = { ...current, title: normalized }
+      confirmUnsaved((saveFirst) => {
+        runSc(async () => {
+          const source = saveFirst ? modelRef.current : baseline
+          const next = { ...source, title: normalized }
           await writeModelToSc(next)
           applyLoaded(next)
           await refreshList()
-          setScMessage('status.renamed')
+          setScMessage(saveFirst ? 'status.savedRenamed' : 'status.renamed')
+        }).catch(() => {
+          /* message already set */
         })
-      } catch {
-        /* message already set */
-      }
+      })
     },
-    [applyLoaded, interfaces, refreshList, runSc, scConnected],
+    [
+      applyLoaded,
+      baseline,
+      confirmUnsaved,
+      interfaces,
+      refreshList,
+      runSc,
+      scConnected,
+    ],
   )
 
   const duplicateCurrent = useCallback(
-    async (title: string) => {
+    (title: string) => {
       if (!hasActiveRef.current) {
         return
       }
@@ -408,9 +482,9 @@ export function useEditorSession() {
         return
       }
       const normalized = normalizeInterfaceTitle(title)
-      try {
-        await runSc(async () => {
-          if (dirtyRef.current) {
+      confirmUnsaved((saveFirst) => {
+        runSc(async () => {
+          if (saveFirst) {
             await persistCurrent()
           }
           const source = modelRef.current
@@ -422,14 +496,17 @@ export function useEditorSession() {
           await writeModelToSc(copy)
           applyLoaded(copy)
           await refreshList()
-          setScMessage('status.duplicated')
+          setScMessage(
+            saveFirst ? 'status.savedDuplicated' : 'status.duplicated',
+          )
+        }).catch(() => {
+          /* message already set */
         })
-      } catch {
-        /* message already set */
-      }
+      })
     },
     [
       applyLoaded,
+      confirmUnsaved,
       interfaces,
       persistCurrent,
       refreshList,
@@ -439,7 +516,7 @@ export function useEditorSession() {
   )
 
   const selectInterface = useCallback(
-    async (id: string) => {
+    (id: string) => {
       if (!id || (hasActiveRef.current && id === modelRef.current.id)) {
         return
       }
@@ -447,20 +524,20 @@ export function useEditorSession() {
         setScMessage('status.noConnection')
         return
       }
-      try {
-        await runSc(async () => {
-          if (hasActiveRef.current && dirtyRef.current) {
+      confirmUnsaved((saveFirst) => {
+        runSc(async () => {
+          if (saveFirst) {
             await persistCurrent()
           }
           const loaded = await readModelFromSc(id)
           applyLoaded(loaded)
-          setScMessage(null)
+          setScMessage(saveFirst ? 'status.saved' : null)
+        }).catch(() => {
+          /* message already set */
         })
-      } catch {
-        /* message already set */
-      }
+      })
     },
-    [applyLoaded, persistCurrent, runSc, scConnected],
+    [applyLoaded, confirmUnsaved, persistCurrent, runSc, scConnected],
   )
 
   const exportInterfaces = useCallback(
@@ -509,7 +586,8 @@ export function useEditorSession() {
               throw new Error('error.noInterfacesExport')
             }
             const models: InterfaceModel[] = []
-            for (const item of list) {
+            for (const [index, item] of list.entries()) {
+              setScMessage(`status.exportProgress|${index + 1}/${list.length}`)
               models.push(await readModelFromSc(item.id))
             }
             exportModelsAsScsZip(models)
@@ -568,20 +646,23 @@ export function useEditorSession() {
       if (busyRef.current || !hasActiveRef.current) {
         return
       }
-      setModel((prev) => {
-        const { model: next, componentId } = addComponent(prev, typeId)
-        setSelectedIds([componentId])
-        setRevealId(componentId)
-        return commit(prev, next)
-      })
+      flushPropsDraft()
+      const { model: next, componentId } = addComponent(
+        modelRef.current,
+        typeId,
+      )
+      commit(next)
+      setSelectedIds([componentId])
+      setRevealId(componentId)
     },
-    [commit],
+    [commit, flushPropsDraft],
   )
 
   const select = useCallback((id: string | null, additive = false) => {
     if (busyRef.current) {
       return
     }
+    flushPropsDraft()
     if (id === null) {
       setSelectedIds([])
       return
@@ -593,12 +674,13 @@ export function useEditorSession() {
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     )
-  }, [])
+  }, [flushPropsDraft])
 
   const selectMany = useCallback((ids: string[], additive = false) => {
     if (busyRef.current) {
       return
     }
+    flushPropsDraft()
     if (!additive) {
       setSelectedIds(ids)
       return
@@ -613,21 +695,23 @@ export function useEditorSession() {
       }
       return [...next]
     })
-  }, [])
+  }, [flushPropsDraft])
 
   const selectAll = useCallback(() => {
     if (busyRef.current || !hasActiveRef.current) {
       return
     }
+    flushPropsDraft()
     setSelectedIds(modelRef.current.components.map((item) => item.id))
-  }, [])
+  }, [flushPropsDraft])
 
   const clearSelection = useCallback(() => {
     if (busyRef.current) {
       return
     }
+    flushPropsDraft()
     setSelectedIds([])
-  }, [])
+  }, [flushPropsDraft])
 
   const patchProps = useCallback(
     (componentIds: string | string[], patch: Partial<ComponentProps>) => {
@@ -638,13 +722,11 @@ export function useEditorSession() {
       if (ids.length === 0) {
         return
       }
-      setModel((prev) => {
-        let next = prev
-        for (const id of ids) {
-          next = updateComponentProps(next, id, patch)
-        }
-        return next === prev ? prev : commit(prev, next)
-      })
+      let next = modelRef.current
+      for (const id of ids) {
+        next = updateComponentProps(next, id, patch)
+      }
+      commit(next)
     },
     [commit],
   )
@@ -654,9 +736,9 @@ export function useEditorSession() {
       if (busyRef.current) {
         return
       }
-      setModel((prev) => updateComponentProps(prev, componentId, patch))
+      applyModel(updateComponentProps(modelRef.current, componentId, patch))
     },
-    [],
+    [applyModel],
   )
 
   const patchPropsLiveMany = useCallback(
@@ -664,15 +746,13 @@ export function useEditorSession() {
       if (busyRef.current || items.length === 0) {
         return
       }
-      setModel((prev) => {
-        let next = prev
-        for (const item of items) {
-          next = updateComponentProps(next, item.id, item.patch)
-        }
-        return next
-      })
+      let next = modelRef.current
+      for (const item of items) {
+        next = updateComponentProps(next, item.id, item.patch)
+      }
+      applyModel(next)
     },
-    [],
+    [applyModel],
   )
 
   const pushCheckpointGuarded = useCallback(() => {
@@ -690,8 +770,8 @@ export function useEditorSession() {
     if (ids.length === 0) {
       return
     }
+    commit(removeComponents(modelRef.current, ids))
     setSelectedIds([])
-    setModel((prev) => commit(prev, removeComponents(prev, ids)))
   }, [commit])
 
   const moveSelectedLayer = useCallback(
@@ -703,9 +783,7 @@ export function useEditorSession() {
       if (ids.length !== 1) {
         return
       }
-      setModel((prev) =>
-        commit(prev, moveComponentLayer(prev, ids[0], direction)),
-      )
+      commit(moveComponentLayer(modelRef.current, ids[0], direction))
     },
     [commit],
   )
@@ -733,8 +811,8 @@ export function useEditorSession() {
     }
     pasteCountRef.current = 0
     setClipboard(clip)
+    commit(removeComponents(modelRef.current, ids))
     setSelectedIds([])
-    setModel((prev) => commit(prev, removeComponents(prev, ids)))
   }, [commit])
 
   const pasteFromClipboard = useCallback(() => {
@@ -747,15 +825,17 @@ export function useEditorSession() {
     }
     pasteCountRef.current += 1
     const offset = 24 * pasteCountRef.current
-    setModel((prev) => {
-      const { model: next, newIds } = pasteClipboard(prev, clip, offset)
-      if (newIds.length === 0) {
-        return prev
-      }
-      setSelectedIds(newIds)
-      setRevealId(newIds[0] ?? null)
-      return commit(prev, next)
-    })
+    const { model: next, newIds } = pasteClipboard(
+      modelRef.current,
+      clip,
+      offset,
+    )
+    if (newIds.length === 0) {
+      return
+    }
+    commit(next)
+    setSelectedIds(newIds)
+    setRevealId(newIds[0] ?? null)
   }, [commit])
 
   const duplicateSelected = useCallback(() => {
@@ -766,15 +846,13 @@ export function useEditorSession() {
     if (!clip) {
       return
     }
-    setModel((prev) => {
-      const { model: next, newIds } = pasteClipboard(prev, clip, 24)
-      if (newIds.length === 0) {
-        return prev
-      }
-      setSelectedIds(newIds)
-      setRevealId(newIds[0] ?? null)
-      return commit(prev, next)
-    })
+    const { model: next, newIds } = pasteClipboard(modelRef.current, clip, 24)
+    if (newIds.length === 0) {
+      return
+    }
+    commit(next)
+    setSelectedIds(newIds)
+    setRevealId(newIds[0] ?? null)
   }, [commit])
 
   const clearReveal = useCallback(() => {
@@ -790,29 +868,28 @@ export function useEditorSession() {
       if (seed.length === 0) {
         return
       }
-      setModel((prev) => {
-        const ids = expandWithDescendants(prev.components, prev.links, seed)
-        const origins: { id: string; x: number; y: number }[] = []
-        for (const id of ids) {
-          const item = prev.components.find((c) => c.id === id)
-          if (!item) {
-            continue
-          }
-          origins.push({ id, x: item.props.x, y: item.props.y })
+      const prev = modelRef.current
+      const ids = expandWithDescendants(prev.components, prev.links, seed)
+      const origins: { id: string; x: number; y: number }[] = []
+      for (const id of ids) {
+        const item = prev.components.find((c) => c.id === id)
+        if (!item) {
+          continue
         }
-        const clamped = clampGroupMoveDelta(origins, dx, dy)
-        if (clamped.dx === 0 && clamped.dy === 0) {
-          return prev
-        }
-        let next = prev
-        for (const item of origins) {
-          next = updateComponentProps(next, item.id, {
-            x: Math.round(item.x + clamped.dx),
-            y: Math.round(item.y + clamped.dy),
-          })
-        }
-        return commit(prev, next)
-      })
+        origins.push({ id, x: item.props.x, y: item.props.y })
+      }
+      const clamped = clampGroupMoveDelta(origins, dx, dy)
+      if (clamped.dx === 0 && clamped.dy === 0) {
+        return
+      }
+      let next = prev
+      for (const item of origins) {
+        next = updateComponentProps(next, item.id, {
+          x: Math.round(item.x + clamped.dx),
+          y: Math.round(item.y + clamped.dy),
+        })
+      }
+      commit(next)
     },
     [commit],
   )
@@ -826,7 +903,7 @@ export function useEditorSession() {
       if (ids.length !== 1) {
         return
       }
-      setModel((prev) => commit(prev, addLink(prev, kind, ids[0], targetId)))
+      commit(addLink(modelRef.current, kind, ids[0], targetId))
     },
     [commit],
   )
@@ -836,7 +913,7 @@ export function useEditorSession() {
       if (busyRef.current) {
         return
       }
-      setModel((prev) => commit(prev, removeLink(prev, linkId)))
+      commit(removeLink(modelRef.current, linkId))
     },
     [commit],
   )
@@ -862,11 +939,11 @@ export function useEditorSession() {
     futureRef.current = nextFuture
     setHistory(nextHistory)
     setFuture(nextFuture)
-    setModel(prev)
+    applyModel(prev)
     setSelectedIds((cur) =>
       cur.filter((id) => prev.components.some((c) => c.id === id)),
     )
-  }, [])
+  }, [applyModel])
 
   const redo = useCallback(() => {
     if (busyRef.current) {
@@ -889,24 +966,18 @@ export function useEditorSession() {
     futureRef.current = nextFuture
     setHistory(nextHistory)
     setFuture(nextFuture)
-    setModel(next)
+    applyModel(next)
     setSelectedIds((cur) =>
       cur.filter((id) => next.components.some((c) => c.id === id)),
     )
-  }, [])
+  }, [applyModel])
 
   const revertModelChange = useCallback(
     (change: ModelChange) => {
       if (busyRef.current) {
         return
       }
-      setModel((prev) => {
-        const next = revertChange(prev, baseline, change)
-        if (next === prev) {
-          return prev
-        }
-        return commit(prev, next)
-      })
+      commit(revertChange(modelRef.current, baseline, change))
     },
     [baseline, commit],
   )
@@ -1019,5 +1090,8 @@ export function useEditorSession() {
     removeCurrent,
     selectInterface,
     reconnect,
+    unsavedPrompt,
+    resolveUnsaved,
+    propsFlushRef,
   }
 }

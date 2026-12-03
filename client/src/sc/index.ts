@@ -4,6 +4,8 @@ export {
   waitScOpen,
   resetScClient,
   connectSc,
+  guardScTask,
+  subscribeScLost,
 } from './connection'
 export {
   writeModelToSc,
@@ -23,5 +25,6 @@ export {
   isHtmlTranslatorAvailable,
   translateInterfaceToHtml,
   openHtmlPreview,
+  openPreviewWindow,
 } from './previewHtml'
 export { isDialogAssistantAvailable } from './dialogAssistant'

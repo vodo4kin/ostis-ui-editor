@@ -30,6 +30,10 @@ export const ru: Record<MessageKey, string> = {
   'delete.dialog': 'Подтверждение удаления',
   'delete.confirm': 'Вы точно желаете удалить «{title}»?',
 
+  'unsaved.prompt': 'Есть несохранённые изменения в «{title}»',
+  'unsaved.save': 'Сохранить',
+  'unsaved.discard': 'Не сохранять',
+
   'empty.pickInterface':
     'Выберите существующий интерфейс или создайте новый',
 
@@ -167,10 +171,14 @@ export const ru: Record<MessageKey, string> = {
   'status.pickInterface': 'Сначала выберите интерфейс',
   'status.saved': 'Сохранено',
   'status.created': 'Создано',
+  'status.savedCreated': 'Сохранено и создано',
   'status.renamed': 'Переименовано',
+  'status.savedRenamed': 'Сохранено и переименовано',
   'status.duplicated': 'Дублировано',
+  'status.savedDuplicated': 'Сохранено и дублировано',
   'status.deleted': 'Удалено',
   'status.exported': 'Экспортировано',
+  'status.exportProgress': 'Экспорт {id}…',
   'status.htmlSaved': 'HTML сохранён',
   'status.previewReady': 'Предпросмотр готов',
   'status.previewPending': 'Предпросмотр…',
@@ -182,6 +190,9 @@ export const ru: Record<MessageKey, string> = {
   'error.noInterfacesExport': 'Нет интерфейсов для экспорта',
   'error.kbNoSchema': 'В БЗ нет схемы UI — пересобери базу',
   'error.connectTimeout': 'Таймаут подключения к БЗ',
+  'error.connectionLost': 'Связь с БЗ потеряна',
+  'error.scOperationTimeout': 'Таймаут операции с БЗ',
+  'error.previewClosed': 'Окно предпросмотра закрыто',
   'error.keyMissing': 'В БЗ не найден ключ: {id}',
   'error.writeFailed': 'Не удалось записать модель в БЗ',
   'error.deleteFailed': 'Не удалось удалить интерфейс из БЗ',

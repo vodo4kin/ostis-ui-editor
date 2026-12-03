@@ -137,6 +137,8 @@ export function addComponent(
   syncIdSeq(model)
   const catalog = getCatalogEntry(typeId)
   const index = model.components.length
+  const order =
+    model.components.reduce((max, c) => Math.max(max, c.props.order), 0) + 1
   const componentId = nextScopedId(model.id, 'cmp', takenIds(model))
   const component: UiComponent = {
     id: componentId,
@@ -145,7 +147,7 @@ export function addComponent(
       ...structuredClone(catalog.defaults),
       x: 24 + (index % 4) * 24,
       y: 24 + index * 28,
-      order: index + 1,
+      order,
     },
   }
 
@@ -159,12 +161,18 @@ export function updateComponentProps(
   componentId: string,
   patch: Partial<ComponentProps>,
 ): InterfaceModel {
-  const next = cloneModel(model)
-  const item = next.components.find((c) => c.id === componentId)
-  if (!item) {
+  const current = model.components.find((c) => c.id === componentId)
+  if (!current) {
     return model
   }
-  item.props = { ...item.props, ...normalizePropPatch(patch) }
+  const normalized = normalizePropPatch(patch)
+  const keys = Object.keys(normalized) as (keyof ComponentProps)[]
+  if (keys.every((key) => current.props[key] === normalized[key])) {
+    return model
+  }
+  const next = cloneModel(model)
+  const item = next.components.find((c) => c.id === componentId) as UiComponent
+  item.props = { ...item.props, ...normalized }
   return next
 }
 

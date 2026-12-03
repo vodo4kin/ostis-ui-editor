@@ -59,6 +59,25 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable
 }
 
+export function hasPageTextSelection(): boolean {
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || !selection.toString().trim()) {
+    return false
+  }
+  const anchor = selection.anchorNode
+  const element =
+    anchor instanceof Element ? anchor : (anchor?.parentElement ?? null)
+  return !element?.closest('.editor-col--canvas')
+}
+
+export function isRepeatSensitive(action: ShortcutAction): boolean {
+  return action === 'paste' || action === 'duplicate'
+}
+
+export function yieldsToTextSelection(action: ShortcutAction): boolean {
+  return action === 'copy' || action === 'cut' || action === 'selectAll'
+}
+
 export function hasPrimaryMod(e: KeyboardEvent): boolean {
   return e.ctrlKey || e.metaKey
 }

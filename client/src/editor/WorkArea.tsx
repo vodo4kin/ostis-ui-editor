@@ -601,21 +601,36 @@ export function WorkArea({
     onSelectMany(hit, drag.additive)
   }
 
-  function onPointerUp(e: PointerEvent<HTMLElement>) {
+  function endDrag(e: PointerEvent<HTMLElement>, cancelled: boolean) {
     const drag = dragRef.current
     if (!drag) {
       return
     }
-    if (drag.moved) {
-      ignoreCanvasClickRef.current = true
+    ignoreCanvasClickRef.current = drag.moved && !cancelled
+    if (ignoreCanvasClickRef.current) {
+      window.setTimeout(() => {
+        ignoreCanvasClickRef.current = false
+      }, 0)
     }
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId)
     }
     dragRef.current = null
     if (drag.mode === 'marquee') {
-      finishMarquee(drag)
+      if (cancelled) {
+        setMarquee(null)
+      } else {
+        finishMarquee(drag)
+      }
     }
+  }
+
+  function onPointerUp(e: PointerEvent<HTMLElement>) {
+    endDrag(e, false)
+  }
+
+  function onPointerCancel(e: PointerEvent<HTMLElement>) {
+    endDrag(e, true)
   }
 
   function onCanvasClick() {
@@ -705,6 +720,8 @@ export function WorkArea({
                 onPointerDown={onWorldPointerDown}
                 onPointerMove={onPointerMove}
                 onPointerUp={onPointerUp}
+                onPointerCancel={onPointerCancel}
+                onLostPointerCapture={onPointerCancel}
                 onClick={onCanvasClick}
               >
                 {sorted.length === 0 ? (
@@ -735,6 +752,8 @@ export function WorkArea({
                       onPointerDown={(e) => onMovePointerDown(e, component)}
                       onPointerMove={onPointerMove}
                       onPointerUp={onPointerUp}
+                      onPointerCancel={onPointerCancel}
+                      onLostPointerCapture={onPointerCancel}
                       onClick={(e) => e.stopPropagation()}
                     >
                       {showTypeLabels ? (
@@ -758,6 +777,8 @@ export function WorkArea({
                               }
                               onPointerMove={onPointerMove}
                               onPointerUp={onPointerUp}
+                              onPointerCancel={onPointerCancel}
+                              onLostPointerCapture={onPointerCancel}
                             />
                           ))
                         : null}
@@ -776,6 +797,8 @@ export function WorkArea({
                     }}
                     onPointerMove={onPointerMove}
                     onPointerUp={onPointerUp}
+                    onPointerCancel={onPointerCancel}
+                    onLostPointerCapture={onPointerCancel}
                   >
                     {HANDLES.map((handle) => (
                       <span
@@ -787,6 +810,8 @@ export function WorkArea({
                         }
                         onPointerMove={onPointerMove}
                         onPointerUp={onPointerUp}
+                        onPointerCancel={onPointerCancel}
+                        onLostPointerCapture={onPointerCancel}
                       />
                     ))}
                   </div>

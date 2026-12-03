@@ -1,8 +1,10 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type KeyboardEvent,
+  type MutableRefObject,
 } from 'react'
 import { useT } from '../i18n'
 import { getCatalogEntry, labelOfType } from '../model/catalog'
@@ -51,6 +53,7 @@ type PropertiesPanelProps = {
   canMoveDown: boolean
   onLinkTo: (kind: LinkKindId, targetId: string) => void
   onDropLink: (linkId: string) => void
+  flushRef: MutableRefObject<(() => void) | null>
 }
 
 type Draft = Record<string, string>
@@ -89,6 +92,32 @@ function parseNumber(raw: string, fallback: number): number {
   return Number.isFinite(value) ? value : fallback
 }
 
+function draftPatch(
+  selection: UiComponent[],
+  key: PropKey,
+  raw: string,
+): Partial<ComponentProps> | null {
+  const spec = FIELD_SPECS.find((f) => f.key === key)
+  if (!spec || (spec.kind !== 'text' && spec.kind !== 'number')) {
+    return null
+  }
+  const shared = sharedValue(selection, key)
+  if (raw === '' && shared.mixed) {
+    return null
+  }
+  const next =
+    spec.kind === 'number'
+      ? normalizePropValue(
+          key,
+          parseNumber(raw, Number(selection[0].props[key])) as never,
+        )
+      : normalizePropValue(key, raw as never)
+  if (!shared.mixed && String(next) === shared.value) {
+    return null
+  }
+  return { [key]: next } as Partial<ComponentProps>
+}
+
 export function PropertiesPanel({
   selection,
   components,
@@ -100,6 +129,7 @@ export function PropertiesPanel({
   canMoveDown,
   onLinkTo,
   onDropLink,
+  flushRef,
 }: PropertiesPanelProps) {
   const t = useT()
   const multi = selection.length > 1
@@ -125,54 +155,72 @@ export function PropertiesPanel({
     () => FIELD_SPECS.filter((f) => allowed.includes(f.key)),
     [allowed],
   )
-  const [draft, setDraft] = useState<Draft>({})
   const selectionKey = selection
     .map((item) => item.id)
     .join(',')
   const propsKey = allowed
     .map((key) => selection.map((item) => String(item.props[key])).join('~'))
     .join('|')
+  const draftSource = `${selectionKey}#${propsKey}`
+  const [draft, setDraft] = useState<Draft>(() =>
+    buildDraft(selection, allowed),
+  )
+  const [draftFor, setDraftFor] = useState(draftSource)
+  if (draftFor !== draftSource) {
+    setDraftFor(draftSource)
+    setDraft(buildDraft(selection, allowed))
+  }
+
+  const latestRef = useRef({ selection, draft, onPatch })
+  latestRef.current = { selection, draft, onPatch }
 
   useEffect(() => {
-    if (selection.length === 0) {
-      setDraft({})
-      return
+    const flush = () => {
+      const { selection: items, draft: values, onPatch: patchIds } =
+        latestRef.current
+      if (items.length === 0) {
+        return
+      }
+      let patch: Partial<ComponentProps> = {}
+      for (const key of Object.keys(values) as PropKey[]) {
+        const part = draftPatch(items, key, values[key])
+        if (part) {
+          patch = { ...patch, ...part }
+        }
+      }
+      if (Object.keys(patch).length > 0) {
+        patchIds(
+          items.map((item) => item.id),
+          patch,
+        )
+      }
     }
-    setDraft(buildDraft(selection, allowed))
-  }, [selectionKey, propsKey, allowed, selection])
+    flushRef.current = flush
+    return () => {
+      flush()
+      if (flushRef.current === flush) {
+        flushRef.current = null
+      }
+    }
+  }, [flushRef])
 
   const linkKinds =
     !multi && selected ? linkKindsForSource(selected.typeId) : []
 
   function commitKey(key: PropKey) {
-    const spec = FIELD_SPECS.find((f) => f.key === key)
-    if (!spec || spec.kind === 'checkbox') {
+    const patch = draftPatch(selection, key, draft[key] ?? '')
+    if (!patch) {
+      const shared = sharedValue(selection, key)
+      setDraft((d) => ({ ...d, [key]: shared.mixed ? '' : shared.value }))
       return
     }
-
-    const raw = draft[key] ?? ''
-    if (raw === '' && sharedValue(selection, key).mixed) {
-      return
-    }
-
-    if (spec.kind === 'number') {
-      const fallback = Number(selection[0].props[key])
-      const parsed = parseNumber(raw, fallback)
-      const next = normalizePropValue(key, parsed as never) as number
-      setDraft((d) => ({ ...d, [key]: String(next) }))
-      onPatch(selectedIds, { [key]: next } as Partial<ComponentProps>)
-      return
-    }
-
-    const next = normalizePropValue(key, raw as never) as string
-    setDraft((d) => ({ ...d, [key]: next }))
-    onPatch(selectedIds, { [key]: next } as Partial<ComponentProps>)
+    setDraft((d) => ({ ...d, [key]: String(patch[key]) }))
+    onPatch(selectedIds, patch)
   }
 
-  function onKeyDown(e: KeyboardEvent<HTMLInputElement>, key: PropKey) {
+  function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === 'Enter') {
       e.currentTarget.blur()
-      commitKey(key)
     }
   }
 
@@ -262,7 +310,7 @@ export function PropertiesPanel({
             setDraft((d) => ({ ...d, [field.key]: e.target.value }))
           }
           onBlur={() => commitKey(field.key)}
-          onKeyDown={(e) => onKeyDown(e, field.key)}
+          onKeyDown={onKeyDown}
         />
       </label>
     )
