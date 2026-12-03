@@ -300,7 +300,9 @@ export function useEditorSession() {
     try {
       await runSc(
         async () => {
-          await persistCurrent()
+          if (dirtyRef.current) {
+            await persistCurrent()
+          }
           const html = await translateInterfaceToHtml(modelRef.current.id)
           openHtmlPreview(html, previewWindow)
           setScMessage('status.previewReady')
@@ -481,7 +483,9 @@ export function useEditorSession() {
         await runSc(
           async () => {
             if (format === 'html') {
-              await persistCurrent()
+              if (dirtyRef.current) {
+                await persistCurrent()
+              }
               const current = modelRef.current
               const html = await translateInterfaceToHtml(current.id)
               exportHtmlFile(html, current)
