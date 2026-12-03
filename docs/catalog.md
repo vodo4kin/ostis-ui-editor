@@ -179,5 +179,3 @@ btn1_width
 | `min_width`, `min_height`, `max_width`, `max_height` | `0` |
 
 Размеры по типу — в `defaults` в `catalog.ts`.
-
-Новый тип, свойство или отношение сначала в каталоге редактора, потом в SC и у остальных.
