@@ -104,6 +104,8 @@ export function useEditorSession() {
 
   const modelRef = useRef(model)
   modelRef.current = model
+  const baselineRef = useRef(baseline)
+  baselineRef.current = baseline
   const selectedIdsRef = useRef(selectedIds)
   selectedIdsRef.current = selectedIds
   const clipboardRef = useRef(clipboard)
@@ -168,8 +170,10 @@ export function useEditorSession() {
 
   const persistCurrent = useCallback(async () => {
     const current = modelRef.current
-    await writeModelToSc(current)
-    setBaseline(cloneModel(current))
+    await writeModelToSc(current, { baseline: baselineRef.current })
+    const saved = cloneModel(current)
+    baselineRef.current = saved
+    setBaseline(saved)
     setInterfaces((prev) => {
       const next = prev.filter((item) => item.id !== current.id)
       next.push({ id: current.id, title: current.title })
@@ -447,7 +451,7 @@ export function useEditorSession() {
         runSc(async () => {
           const source = saveFirst ? modelRef.current : baseline
           const next = { ...source, title: normalized }
-          await writeModelToSc(next)
+          await writeModelToSc(next, { baseline })
           applyLoaded(next)
           await refreshList()
           setScMessage(saveFirst ? 'status.savedRenamed' : 'status.renamed')

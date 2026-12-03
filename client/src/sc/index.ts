@@ -14,6 +14,7 @@ export {
   deleteModelFromSc,
   modelToScs,
 } from './bridge'
+export type { WriteModelOptions } from './bridge'
 export type { ScInterfaceRef } from './modelFromSc'
 export {
   modelFromSc,

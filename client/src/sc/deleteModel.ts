@@ -1,110 +1,123 @@
 import { ScAddr, ScClient, ScTemplate, ScType } from 'ts-sc-client'
-import type { InterfaceModel } from '../model/types'
-import { toIdtf } from './idtf'
-import { ALL_PROP_KEYS, REL } from './names'
+import type { InterfaceModel, PropKey } from '../model/types'
+import { eraseAddrs, readTexts, resolveIdtfs } from './batch'
+import { propIdtf, toIdtf } from './idtf'
+import { ALL_PROP_KEYS, INTERFACE_PROP_KEYS } from './names'
+import { getSchema, type ScSchema } from './schema'
 
-async function findNodes(
+export type ScOwner = {
+  addr: ScAddr
+  keys: PropKey[]
+}
+
+async function searchAddrs(
   client: ScClient,
-  ids: string[],
+  templ: ScTemplate,
+  aliases: string[],
 ): Promise<ScAddr[]> {
-  if (ids.length === 0) {
+  const rows = await client.searchByTemplate(templ)
+  return rows.flatMap((row) => aliases.map((alias) => row.get(alias)))
+}
+
+export async function collectOwnerSubgraphs(
+  client: ScClient,
+  schema: ScSchema,
+  owners: ScOwner[],
+): Promise<ScAddr[]> {
+  if (owners.length === 0) {
     return []
   }
-  const map = await client.resolveKeynodes(
-    ids.map((id) => ({ id, type: new ScType() })),
+  const idLinks = await Promise.all(
+    owners.map((owner) => {
+      const templ = new ScTemplate()
+      templ.quintuple(
+        owner.addr,
+        ScType.VarCommonArc,
+        [ScType.VarNodeLink, '_id'],
+        ScType.VarPermPosArc,
+        schema.rel.id,
+      )
+      return searchAddrs(client, templ, ['_id'])
+    }),
   )
-  return ids
-    .map((id) => map[id])
-    .filter((addr): addr is ScAddr => Boolean(addr?.isValid()))
-}
-
-async function collectRelLinks(
-  client: ScClient,
-  owners: ScAddr[],
-  rel: ScAddr,
-): Promise<ScAddr[]> {
-  const links: ScAddr[] = []
-  const seen = new Set<number>()
-  for (const owner of owners) {
-    const templ = new ScTemplate()
-    templ.quintuple(
-      owner,
-      ScType.VarCommonArc,
-      [ScType.VarNodeLink, '_link'],
-      ScType.VarPermPosArc,
-      rel,
-    )
-    const rows = await client.searchByTemplate(templ)
-    for (const row of rows) {
-      const link = row.get('_link')
-      if (!seen.has(link.value)) {
-        seen.add(link.value)
-        links.push(link)
+  const propBags = await Promise.all(
+    owners.map(async (owner) => {
+      const templ = new ScTemplate()
+      templ.triple([ScType.VarNode, '_prop'], ScType.VarPermPosArc, owner.addr)
+      templ.quintuple(
+        '_prop',
+        ScType.VarCommonArc,
+        [ScType.VarNodeLink, '_val'],
+        ScType.VarPermPosArc,
+        schema.rel.value,
+      )
+      const rows = await client.searchByTemplate(templ)
+      return {
+        props: rows.map((row) => row.get('_prop')),
+        values: rows.map((row) => row.get('_val')),
       }
-    }
-  }
-  return links
-}
-
-async function readIdContent(
-  client: ScClient,
-  node: ScAddr,
-  nrelId: ScAddr,
-): Promise<string> {
-  const templ = new ScTemplate()
-  templ.quintuple(
-    node,
-    ScType.VarCommonArc,
-    [ScType.VarNodeLink, '_id'],
-    ScType.VarPermPosArc,
-    nrelId,
+    }),
   )
-  const rows = await client.searchByTemplate(templ)
-  if (!rows.length) {
-    return ''
-  }
-  const contents = await client.getLinkContents([rows[0].get('_id')])
-  const data = contents[0]?.data
-  return data == null ? '' : String(data)
-}
 
-async function eraseAddrs(client: ScClient, addrs: ScAddr[]): Promise<void> {
-  const toErase: ScAddr[] = []
-  const seen = new Set<number>()
-  for (const addr of addrs) {
-    if (!seen.has(addr.value)) {
-      seen.add(addr.value)
-      toErase.push(addr)
+  const firstIds = idLinks.map((links) => links[0])
+  const known = firstIds.filter((link): link is ScAddr => Boolean(link))
+  const texts = await readTexts(client, known)
+  const textByLink = new Map(known.map((link, i) => [link.value, texts[i]]))
+  const propIdtfs = owners.flatMap((owner, i) => {
+    const id = firstIds[i] ? textByLink.get(firstIds[i].value) : ''
+    if (!id) {
+      return []
     }
+    return owner.keys.map((key) => propIdtf(toIdtf(id), key))
+  })
+  const byIdtf = await resolveIdtfs(client, propIdtfs)
+
+  const ownerAddrs = owners.map((owner) => owner.addr)
+  const propNodes = [
+    ...byIdtf.values(),
+    ...propBags.flatMap((bag) => bag.props),
+  ]
+  const graph = [
+    ...idLinks.flat(),
+    ...propBags.flatMap((bag) => bag.values),
+    ...propNodes,
+    ...ownerAddrs,
+  ]
+
+  const sysSeen = new Set<number>()
+  const sysTargets: ScAddr[] = []
+  for (const addr of [...ownerAddrs, ...propNodes]) {
+    if (!addr.isValid() || sysSeen.has(addr.value)) {
+      continue
+    }
+    sysSeen.add(addr.value)
+    sysTargets.push(addr)
   }
-  if (toErase.length === 0) {
-    return
-  }
-  const ok = await client.eraseElements(toErase)
-  if (!ok) {
-    throw new Error('error.deleteFailed')
-  }
+  const systemLinks = await Promise.all(
+    sysTargets.map((node) => {
+      const templ = new ScTemplate()
+      templ.quintuple(
+        node,
+        ScType.VarCommonArc,
+        [ScType.VarNodeLink, '_sys'],
+        ScType.VarPermPosArc,
+        schema.systemId,
+      )
+      return searchAddrs(client, templ, ['_sys'])
+    }),
+  )
+
+  return [...graph, ...systemLinks.flat()]
 }
 
 export async function eraseInterfaceById(
   client: ScClient,
   modelId: string,
 ): Promise<void> {
+  const schema = await getSchema(client)
   const ifaceIdtf = toIdtf(modelId)
-  const relMap = await client.resolveKeynodes([
-    { id: REL.has_component, type: new ScType() },
-    { id: REL.id, type: new ScType() },
-    { id: REL.value, type: new ScType() },
-    { id: ifaceIdtf, type: new ScType() },
-  ])
-  const nrelHas = relMap[REL.has_component]
-  const nrelId = relMap[REL.id]
-  const nrelValue = relMap[REL.value]
-  const iface = relMap[ifaceIdtf]
-  if (!nrelHas?.isValid() || !nrelId?.isValid() || !nrelValue?.isValid()) {
-    throw new Error('error.kbRelationsMissing')
-  }
-  if (!iface?.isValid()) {
+  const iface = (await resolveIdtfs(client, [ifaceIdtf])).get(ifaceIdtf)
+  if (!iface) {
     return
   }
 
@@ -114,36 +127,20 @@ export async function eraseInterfaceById(
     ScType.VarCommonArc,
     [ScType.VarNode, '_comp'],
     ScType.VarPermPosArc,
-    nrelHas,
+    schema.rel.has_component,
   )
-  const compRows = await client.searchByTemplate(hasComp)
+  const comps = new Map(
+    (await searchAddrs(client, hasComp, ['_comp'])).map((addr) => [
+      addr.value,
+      addr,
+    ]),
+  )
 
-  const owners: ScAddr[] = [iface]
-  const ownerIdtfs = [ifaceIdtf]
-  const seenOwner = new Set<number>([iface.value])
-
-  for (const row of compRows) {
-    const addr = row.get('_comp')
-    if (seenOwner.has(addr.value)) {
-      continue
-    }
-    seenOwner.add(addr.value)
-    owners.push(addr)
-    const idContent = await readIdContent(client, addr, nrelId)
-    ownerIdtfs.push(idContent ? toIdtf(idContent) : `n_${addr.value}`)
-  }
-
-  const propIdtfs = ownerIdtfs.flatMap((ownerIdtf, index) => {
-    if (index === 0) {
-      return [`${ownerIdtf}_name`]
-    }
-    return ALL_PROP_KEYS.map((key) => `${ownerIdtf}_${key}`)
-  })
-
-  const props = await findNodes(client, propIdtfs)
-  const idLinks = await collectRelLinks(client, owners, nrelId)
-  const valueLinks = await collectRelLinks(client, props, nrelValue)
-  await eraseAddrs(client, [...idLinks, ...valueLinks, ...props, ...owners])
+  const owners: ScOwner[] = [
+    { addr: iface, keys: INTERFACE_PROP_KEYS },
+    ...[...comps.values()].map((addr) => ({ addr, keys: ALL_PROP_KEYS })),
+  ]
+  await eraseAddrs(client, await collectOwnerSubgraphs(client, schema, owners))
 }
 
 export async function deleteModelFromSc(

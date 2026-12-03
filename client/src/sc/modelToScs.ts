@@ -1,17 +1,16 @@
 import { normalizeScContent } from '../model/limits'
-import { isActionLinkSource } from '../model/linkRules'
 import type { ComponentProps, InterfaceModel, PropKey } from '../model/types'
-import { escapeScsContent, toIdtf } from './idtf'
+import { escapeScsContent, propIdtf, toIdtf } from './idtf'
 import {
-  ALL_PROP_KEYS,
   CLASS_INTERFACE,
   LINK_KIND_TO_REL,
   PROP_TO_CLASS,
   REL,
   TYPE_TO_CLASS,
+  storedPropKeys,
 } from './names'
 
-function formatPropValue(value: ComponentProps[PropKey]): string {
+export function formatPropValue(value: ComponentProps[PropKey]): string {
   if (typeof value === 'boolean') {
     return value ? 'true' : 'false'
   }
@@ -23,7 +22,7 @@ function emitProp(
   key: PropKey,
   value: ComponentProps[PropKey],
 ): string {
-  const propNode = `${ownerIdtf}_${key}`
+  const propNode = propIdtf(ownerIdtf, key)
   const className = PROP_TO_CLASS[key]
   const content = escapeScsContent(formatPropValue(value))
   return [
@@ -56,10 +55,7 @@ export function modelToScs(model: InterfaceModel): string {
     parts.push(`${cid} => ${REL.id}: [${escapeScsContent(component.id)}];;`)
     parts.push('')
 
-    for (const key of ALL_PROP_KEYS) {
-      if (key === 'action_id' && !isActionLinkSource(component.typeId)) {
-        continue
-      }
+    for (const key of storedPropKeys(component.typeId)) {
       parts.push(emitProp(cid, key, component.props[key]))
       parts.push('')
     }

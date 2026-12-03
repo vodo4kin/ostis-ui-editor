@@ -9,6 +9,10 @@ export function toIdtf(raw: string): string {
   return cleaned
 }
 
+export function propIdtf(ownerIdtf: string, key: string): string {
+  return `${ownerIdtf}_${key}`
+}
+
 export function escapeScsContent(value: string): string {
   return value
     .replace(/\\/g, '\\\\')

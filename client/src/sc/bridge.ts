@@ -11,22 +11,30 @@ import {
   type ScInterfaceRef,
 } from './modelFromSc'
 import { modelToScs } from './modelToScs'
+import { generateModel, syncModel } from './writeModel'
 
 export type { ScInterfaceRef }
 
 export { connectSc }
 
+export type WriteModelOptions = {
+  baseline?: InterfaceModel
+  client?: ScClient
+}
+
 export async function writeModelToSc(
   model: InterfaceModel,
-  client?: ScClient,
+  options: WriteModelOptions = {},
 ): Promise<void> {
-  const sc = client ?? (await connectSc())
-  await eraseInterfaceById(sc, model.id)
-  const scs = modelToScs(model)
-  const ok = await sc.generateElementsBySCs([scs])
-  if (!ok[0]) {
-    throw new Error('error.writeFailed')
+  const sc = options.client ?? (await connectSc())
+  const { baseline } = options
+  if (baseline && baseline.id === model.id) {
+    if (await syncModel(sc, baseline, model)) {
+      return
+    }
   }
+  await eraseInterfaceById(sc, model.id)
+  await generateModel(sc, model)
 }
 
 export async function readModelFromSc(

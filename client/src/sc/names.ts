@@ -1,4 +1,5 @@
 import type { ComponentTypeId, PropKey } from '../model/types'
+import { isActionLinkSource } from '../model/linkRules'
 import { CORE_PROPS } from '../model/propSets'
 
 export const REL = {
@@ -79,3 +80,12 @@ export const CLASS_TO_PROP: Record<string, PropKey> = Object.fromEntries(
 ) as Record<string, PropKey>
 
 export const ALL_PROP_KEYS: PropKey[] = [...CORE_PROPS]
+
+export const INTERFACE_PROP_KEYS: PropKey[] = ['name']
+
+export function storedPropKeys(typeId: ComponentTypeId): PropKey[] {
+  if (isActionLinkSource(typeId)) {
+    return ALL_PROP_KEYS
+  }
+  return ALL_PROP_KEYS.filter((key) => key !== 'action_id')
+}
